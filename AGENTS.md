@@ -4,7 +4,7 @@
 
 **Key Technologies:**
 
-- Electron 28.0.0 (main + renderer process architecture)
+- Electron 45 (main + renderer process architecture; runs through XWayland on Wayland sessions)
 - FFmpeg (auto-downloaded or system binary with fallback logic)
 - Canvas 3.2.0 (for 120fps cursor rendering)
 - Vitest (unit testing)
@@ -82,7 +82,8 @@ Handles screen recording via display server protocol.
 | `capture-manager.js` | Orchestrator; detects X11 vs Wayland at runtime                                    |
 | `base-capture.js`    | Abstract interface for display server implementations                              |
 | `x11-capture.js`     | X11-specific: uses X11 protocol to capture frames, validates region, spawns FFmpeg |
-| `wayland-capture.js` | Wayland-specific: handles Wayland protocol complexities                            |
+| `wayland-capture.js` | Wayland on wlroots compositors (Hyprland, Sway): wf-recorder streams into FFmpeg   |
+| `portal-capture.js`  | Wayland elsewhere (GNOME, KDE): xdg-desktop-portal screen share recorded by a hidden window (`renderer/portal-capture.html`) and streamed into FFmpeg; region cropped relative to the shared screen |
 
 **Key Detail:** Uses environment detection (`env-detector.js`) to choose implementation. No hardcoded assumptions about display server.
 
@@ -132,7 +133,7 @@ Infrastructure and configuration services.
 | ---------------------- | --------------------------------------------------------------------------------------------------------- |
 | `ffmpeg-manager.js`    | Spawns FFmpeg processes; constructs arguments; error detection                                            |
 | `binary-resolver.js`   | Binary resolution with fallback: system PATH → downloaded binary → error                                  |
-| `env-detector.js`      | Detects display server (X11/Wayland); detects audio backend (PulseAudio/ALSA); auto-detects audio devices |
+| `env-detector.js`      | Detects display server (X11/Wayland) and Wayland capture backend; decides the XWayland relaunch; detects audio backend (PulseAudio/ALSA); auto-detects audio devices |
 | `settings-manager.js`  | Persists user preferences to `~/.config/mochi/settings.json` (FPS, quality, toggles)                      |
 | `ffmpeg-downloader.js` | Downloads pre-compiled FFmpeg to `~/.config/mochi/bin/ffmpeg`                                             |
 
@@ -293,7 +294,10 @@ Main process exposes:
 FFmpeg arguments are constructed in capture implementations:
 
 - **X11:** `src/main/capture/x11-capture.js:130-160`
-- **Wayland:** `src/main/capture/wayland-capture.js:130-160`
+- **Wayland (wlroots):** `src/main/capture/wayland-capture.js`
+- **Wayland (portal):** `src/main/capture/portal-capture.js`
+
+`detectWaylandBackend()` in `env-detector.js` picks the Wayland backend.
 
 Changes here affect all recordings. Test on both display servers.
 
@@ -318,7 +322,8 @@ src/main/
 │   ├── capture-manager.js
 │   ├── base-capture.js
 │   ├── x11-capture.js
-│   └── wayland-capture.js
+│   ├── wayland-capture.js
+│   └── portal-capture.js
 ├── events/                           # Event tracking
 │   ├── mouse-tracker.js
 │   └── event-recorder.js

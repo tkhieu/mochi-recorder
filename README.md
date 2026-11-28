@@ -64,7 +64,7 @@
    <tr>
       <td>Display Server</td>
       <td>X11 or Wayland</td>
-      <td>Automatically detected and supported</td>
+      <td>Automatically detected. Wayland uses <code>wf-recorder</code> on Hyprland/Sway and the system screen-sharing dialog (xdg-desktop-portal + PipeWire) on GNOME, KDE and other compositors. Set <code>MOCHI_WAYLAND_BACKEND=portal</code> or <code>wf-recorder</code> to override.</td>
    </tr>
    <tr>
       <td>Audio System</td>

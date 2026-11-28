@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mochi Screen Capture</title>
+  </head>
+  <body>
+    <script>
+      // Hidden window used by PortalCapture: records the screen chosen in the
+      // xdg-desktop-portal dialog and streams WebM chunks to the main process.
+      const { ipcRenderer } = require("electron");
+
+      const MIME_TYPES = [
+        "video/webm;codecs=h264",
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+      ];
+      const CHUNK_INTERVAL_MS = 200;
+
+      let recorder = null;
+      let stream = null;
+      // Chunks are converted asynchronously; keep them in order and send
+      // "stopped" only after the last one
+      let sendQueue = Promise.resolve();
+      let endedBySystem = false;
+
+      function stopTracks() {
+        if (stream) {
+          stream.getTracks().forEach((track) => track.stop());
+        }
+      }
+
+      ipcRenderer.on("portal-capture:start", async (_event, options) => {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+              mandatory: {
+                chromeMediaSource: "desktop",
+                chromeMediaSourceId: options.sourceId,
+                maxFrameRate: options.fps,
+              },
+            },
+          });
+
+          const track = stream.getVideoTracks()[0];
+          const mimeType = MIME_TYPES.find((type) =>
+            MediaRecorder.isTypeSupported(type)
+          );
+
+          recorder = new MediaRecorder(stream, {
+            mimeType,
+            videoBitsPerSecond: options.bitrate,
+          });
+
+          recorder.ondataavailable = (event) => {
+            if (!event.data || event.data.size === 0) return;
+            const blob = event.data;
+            sendQueue = sendQueue.then(async () => {
+              const chunk = new Uint8Array(await blob.arrayBuffer());
+              ipcRenderer.send("portal-capture:chunk", chunk);
+            });
+          };
+
+          recorder.onstop = () => {
+            stopTracks();
+            sendQueue.then(() => {
+              ipcRenderer.send("portal-capture:stopped");
+              if (endedBySystem) ipcRenderer.send("portal-capture:ended");
+            });
+          };
+
+          recorder.onerror = (event) => {
+            ipcRenderer.send(
+              "portal-capture:error",
+              (event.error && event.error.message) || "MediaRecorder error"
+            );
+          };
+
+          // Sharing stopped from the system indicator: flush the last
+          // chunks, then report it so the main process ends the video input
+          track.onended = () => {
+            endedBySystem = true;
+            if (recorder && recorder.state !== "inactive") {
+              recorder.stop();
+            } else {
+              ipcRenderer.send("portal-capture:ended");
+            }
+          };
+
+          recorder.start(CHUNK_INTERVAL_MS);
+          ipcRenderer.send("portal-capture:started", {
+            mimeType,
+            settings: track.getSettings(),
+          });
+        } catch (error) {
+          stopTracks();
+          ipcRenderer.send(
+            "portal-capture:error",
+            (error && error.message) || String(error)
+          );
+        }
+      });
+
+      ipcRenderer.on("portal-capture:stop", () => {
+        if (recorder && recorder.state !== "inactive") {
+          recorder.stop();
+        } else {
+          stopTracks();
+          sendQueue.then(() => ipcRenderer.send("portal-capture:stopped"));
+        }
+      });
+    </script>
+  </body>
+</html>

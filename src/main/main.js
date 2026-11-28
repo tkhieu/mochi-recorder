@@ -13,6 +13,7 @@ const FFmpegDownloadWindow = require("./ui/ffmpeg-download-window");
 const SettingsManager = require("./utils/settings-manager");
 const FFmpegDownloader = require("./utils/ffmpeg-downloader");
 const BinaryResolver = require("./utils/binary-resolver");
+const { shouldRelaunchWithX11 } = require("./utils/env-detector");
 
 let trayManager;
 let areaSelector;
@@ -38,10 +39,39 @@ let recordingSettings = {
   showCursor: true,
 };
 
-// Garantir que apenas uma instância do Mochi esteja rodando
-const gotTheLock = app.requestSingleInstanceLock();
+const relaunchingWithX11 = shouldRelaunchWithX11(process.env, process.argv);
 
-if (!gotTheLock) {
+if (relaunchingWithX11) {
+  console.log("[MAIN] Wayland session: restarting through XWayland (--ozone-platform=x11)");
+  // Not app.relaunch(): its helper runs from the AppImage mount, which is
+  // gone once this process exits. Start the AppImage file itself (or the
+  // plain executable) as an independent process instead, through bash so
+  // the file descriptors Chromium leaves inheritable (app.asar, ICU data)
+  // are closed first; otherwise they keep this AppImage mount alive.
+  const { spawn } = require("child_process");
+  const closeInheritedFds =
+    'for fd in /proc/$$/fd/*; do fd=${fd##*/}; [ "$fd" -gt 2 ] && eval "exec $fd<&-" 2>/dev/null; done; exec "$@"';
+  spawn(
+    "/bin/bash",
+    [
+      "-c",
+      closeInheritedFds,
+      "mochi",
+      process.env.APPIMAGE || process.execPath,
+      ...process.argv.slice(1),
+      "--ozone-platform=x11",
+    ],
+    { detached: true, stdio: "inherit" }
+  ).unref();
+  app.exit(0);
+}
+
+// Garantir que apenas uma instância do Mochi esteja rodando
+const gotTheLock = !relaunchingWithX11 && app.requestSingleInstanceLock();
+
+if (relaunchingWithX11) {
+  // Exiting; the relaunched process takes over
+} else if (!gotTheLock) {
   console.log(
     "[MAIN] Já existe uma instância do Mochi rodando. Fechando esta instância."
   );

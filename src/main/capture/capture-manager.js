@@ -1,6 +1,7 @@
-const { detectEnvironment } = require('../utils/env-detector');
+const { detectEnvironment, detectWaylandBackend } = require('../utils/env-detector');
 const X11Capture = require('./x11-capture');
 const WaylandCapture = require('./wayland-capture');
+const PortalCapture = require('./portal-capture');
 
 class CaptureManager {
   constructor() {
@@ -19,7 +20,10 @@ class CaptureManager {
     if (this.environment === 'x11') {
       this.captureInstance = new X11Capture();
     } else if (this.environment === 'wayland') {
-      this.captureInstance = new WaylandCapture();
+      const backend = detectWaylandBackend();
+      console.log(`[CaptureManager] Wayland capture backend: ${backend}`);
+      this.captureInstance =
+        backend === 'wf-recorder' ? new WaylandCapture() : new PortalCapture();
     } else {
       throw new Error('Environment not supported. X11 or Wayland required.');
     }

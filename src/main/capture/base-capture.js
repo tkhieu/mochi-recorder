@@ -72,6 +72,23 @@ class BaseCapture {
     throw new Error("buildVideoArgs() must be implemented by child class");
   }
 
+  /**
+   * Filter chain applied to the video input, labelled [vout], or null when
+   * the video input needs no filtering. By default crops this.region in
+   * input pixels unless the child class grabs the region natively.
+   */
+  buildVideoFilter(videoInputIndex) {
+    if (
+      this.handlesRegionNatively ||
+      !this.region ||
+      this.region.width <= 0 ||
+      this.region.height <= 0
+    ) {
+      return null;
+    }
+    return `[${videoInputIndex}:v]crop=${this.region.width}:${this.region.height}:${this.region.x}:${this.region.y}[vout]`;
+  }
+
   buildAudioArgs(ffmpegPath) {
     const audioBackend = detectAudioBackend(ffmpegPath);
 
@@ -169,18 +186,8 @@ class BaseCapture {
     let args = [...audioArgs, ...videoArgs];
 
     let filterComplex = null;
-    const videoFilters = [];
-
-    if (
-      !this.handlesRegionNatively &&
-      this.region &&
-      this.region.width > 0 &&
-      this.region.height > 0
-    ) {
-      videoFilters.push(
-        `[${videoInputIndex}:v]crop=${this.region.width}:${this.region.height}:${this.region.x}:${this.region.y}[vout]`
-      );
-    }
+    const videoFilter = this.buildVideoFilter(videoInputIndex);
+    const videoFilters = videoFilter ? [videoFilter] : [];
 
     if (audioCount === 2) {
       const audioFilter = this.buildAudioFilter(2);

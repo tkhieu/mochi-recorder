@@ -184,8 +184,54 @@ function getSystemMicrophoneALSA() {
   return 'default';
 }
 
-module.exports = { 
-  detectEnvironment, 
+const WAYLAND_BACKENDS = ['portal', 'wf-recorder'];
+
+/**
+ * Chooses how screens are captured under Wayland.
+ *
+ * - "wf-recorder": wlroots compositors (Hyprland, Sway) through the
+ *   wlr-screencopy protocol, which grabs the selected region natively.
+ * - "portal": every other compositor (GNOME, KDE, ...) through the
+ *   xdg-desktop-portal ScreenCast interface, which shows the system
+ *   screen-sharing dialog. wlr-screencopy is not available there.
+ *
+ * MOCHI_WAYLAND_BACKEND=portal|wf-recorder overrides the detection.
+ */
+function detectWaylandBackend(env = process.env) {
+  const override = (env.MOCHI_WAYLAND_BACKEND || '').trim().toLowerCase();
+  if (WAYLAND_BACKENDS.includes(override)) {
+    return override;
+  }
+  if (env.HYPRLAND_INSTANCE_SIGNATURE || env.SWAYSOCK) {
+    return 'wf-recorder';
+  }
+  return 'portal';
+}
+
+/**
+ * Electron >= 38 runs as a native Wayland client by default. Mochi
+ * positions its selector and overlay windows absolutely, which only works
+ * through XWayland, so on Wayland sessions it restarts itself with
+ * --ozone-platform=x11 (the switch is read before main.js runs, so
+ * app.commandLine.appendSwitch can not set it).
+ *
+ * Only an --ozone-platform flag given on the command line counts: Electron
+ * itself reports ozone-platform=wayland through app.commandLine.
+ *
+ * MOCHI_NATIVE_WAYLAND=1 keeps the native Wayland backend.
+ */
+function shouldRelaunchWithX11(env = process.env, argv = process.argv) {
+  if (argv.some((arg) => arg.startsWith('--ozone-platform'))) return false;
+  if (env.MOCHI_NATIVE_WAYLAND === '1') return false;
+  // Without an XWayland display there is nothing to fall back to
+  if (!env.WAYLAND_DISPLAY || !env.DISPLAY) return false;
+  return true;
+}
+
+module.exports = {
+  detectEnvironment,
+  detectWaylandBackend,
+  shouldRelaunchWithX11,
   detectAudioBackend,
   getSystemAudioMonitor, 
   getSystemAudioMonitorALSA,
